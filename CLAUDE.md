@@ -20,7 +20,7 @@ It broadcasts whatever audio FPP plays and sends RDS (PS and RadioText).
 | `src/I2CSi4713.cpp/.h` | I2C transport, including the reset-pin sequence |
 | `src/bitstream.c/.h` | RDS bit packing |
 | `src/RDSCharset.h` | UTF-8 → RDS character set (E.1), one byte per character. `formatAndSendText()` converts its inputs once at the top, so the PS split and RT+ positions after it are in on-air characters; `Si4713` takes RDS bytes. Shared verbatim with fpp-kfmt |
-| `src/RDSTemplate.h` | Station/RDS text template expansion (`{Title}`, `[ ]`, `\|`, `\\`). Header-only and FPP-free; runs on RDS bytes, so its positions and padding are on-air characters. `plugin_setup.php`'s preview mirrors it for the idle case - change both together |
+| `src/RDSTemplate.h` | Station/RDS text template expansion (`{Title}`, `[ ]`, `\|`, `\\`). Header-only and FPP-free; runs on RDS bytes, so its positions and padding are on-air characters. `plugin_setup.php`'s preview mirrors it for the idle case - change both together. Shared verbatim with fpp-kfmt, along with `tests/rds_template_test.cpp` |
 | `tests/` | `rds_template_test` (templates, builds anywhere) and `rds_text_test` (the RDS text path against a fake chip; needs an FPP tree): `make -C tests SRCDIR=/opt/fpp/src` |
 | `settings.json` | Setting metadata: types, ranges, tooltips, Advanced gating |
 | `plugin_setup.php` | Settings page, status panel, station-text preview |
