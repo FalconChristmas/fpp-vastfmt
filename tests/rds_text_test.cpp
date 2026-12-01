@@ -122,8 +122,10 @@ int main() {
     std::string longTitle = utf8ToRDS("A Very Long Song Title That Keeps Going Past The Limit Ok!");
     std::string band = utf8ToRDS("Oldham Brass");
     a = send(longTitle + " - " + band, (int)longTitle.size() + 3, (int)band.size(), 0, (int)longTitle.size());
-    // The artist starts at position 61, so characters 61-63 are all that fit in 64.
-    expect(tag(a, ARTIST) == "Old", "artist tag clipped at character 64", tag(a, ARTIST));
+    // The artist starts at position 61, past the last space that fits, so it is dropped with its
+    // separator rather than cut to its first three characters.
+    expect(a.rt == longTitle, "an artist that does not fit is dropped, not cut mid-word", a.rt);
+    expect(tag(a, ARTIST) == "<none>", "an artist that was dropped has no tag", tag(a, ARTIST));
 
     // The A/B flag flips with every change of text, and only then, so receivers clear the old
     // text instead of overwriting it in place. Every segment of one text carries the same flag.
@@ -214,6 +216,23 @@ int main() {
         std::string full(64, 'x');
         s = send(full, -1, 0, -1, 0);
         expect(tag(s, TITLE) == full, "static text of 64: RT+ title covers it all", tag(s, TITLE));
+    }
+
+    // A line over 64 is cut at a word, and the RT+ tags end where the sent text does.
+    {
+        std::string art = "Harry Belafonte", t = "Day-O (The Banana Boat Song) (Beetlejuice/Soundtrack Version)";
+        OnAir c = send(art + " - " + t, 0, (int)art.size(), (int)art.size() + 3, (int)t.size());
+        expect(c.rt == "Harry Belafonte - Day-O (The Banana Boat Song)", "long line cut at a word", c.rt);
+        expect(tag(c, TITLE) == "Day-O (The Banana Boat Song)", "title tag ends where the text does", tag(c, TITLE));
+        expect(tag(c, ARTIST) == art, "artist tag before the cut intact", tag(c, ARTIST));
+        c = send("Ultimate Horror Sounds - Halloween Party - Scary Background - Sounds", -1, 0, 0, 68);
+        expect(c.rt == "Ultimate Horror Sounds - Halloween Party - Scary Background", "dangling dash dropped", c.rt);
+        std::string full(64, 'x');
+        c = send(full + " y", -1, 0, 0, 66);
+        expect(c.rt == full, "a word ending at character 64 is kept", c.rt);
+        c = send(full + "yyyyyy", -1, 0, 0, 70);
+        expect(c.rt == full, "no space: cut at 64", c.rt);
+        expect(tag(c, TITLE) == full, "tag clipped to 64", tag(c, TITLE));
     }
 
     std::printf("%s\n", failures ? "FAILED" : "all passed");

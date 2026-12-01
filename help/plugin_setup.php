@@ -65,7 +65,8 @@ sounds quiet next to commercial ones; too high and it distorts.</li>
 Radios show two pieces of RDS text. <b>Station Text</b> is the station name, sent 8 characters
 at a time: a longer text is split into 8-character screens that the radio steps through, about
 as often as <b>Station Text Screen Time</b> says. <b>RDS Text</b> (RadioText) is the longer
-line, up to 64 characters, that radios scroll or show on a second line.
+line, up to 64 characters, that radios scroll or show on a second line. A longer one is cut at a
+word, after leaving out a <code>(...)</code> or <code>[...]</code> at the end of the song title.
 </p>
 <p>
 Both can include details of the song that is playing, using the tokens below. They are filled in
