@@ -69,7 +69,8 @@ line, up to 64 characters, that radios scroll or show on a second line.
 </p>
 <p>
 Both can include details of the song that is playing, using the tokens below. They are filled in
-as each song starts, and cleared when the playlist stops.
+as each song starts, and cleared when the playlist stops. When the RDS Text comes out blank, the
+Station Text is sent in its place, as one line.
 </p>
 
 <div class='fppTableWrapper fppTableWrapperAsTable'>
@@ -148,7 +149,7 @@ installed.</li>
 <p>
 The <b>VAST-FMT Station Text</b> and <b>VAST-FMT RDS Text</b> FPP commands replace either text
 for a while, for example from a playlist or schedule. They take the same tokens, filled in from
-the next song that starts. Run them with an empty value to go back to the configured text.
+the song that is playing. Run them with an empty value to go back to the configured text.
 </p>
 
 <h3>Transmitter Status</h3>

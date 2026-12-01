@@ -17,6 +17,7 @@ static void expectInt(const std::string &what, int got, int want) {
 }
 static std::string rt(const std::string &t, const RDSFields &f) { return expandRDSTemplate(t, f, 0).text; }
 static std::string ps(const std::string &t, const RDSFields &f) { return expandRDSTemplate(t, f, 8).text; }
+static std::string line(const std::string &t, const RDSFields &f) { return stationTextAsLine(t, f); }
 
 int main() {
     RDSFields none;
@@ -82,6 +83,26 @@ int main() {
     expectInt("first title wins", e.titlePos, 0);
     e = expandRDSTemplate("Station", song, 0);
     expectInt("no artist placeholder", e.artistPos, -1);
+
+    // An empty RDS text falls back to the station text as one line.
+    expect("line: hand-spaced screens", line("Happy   HolidaysFrom OurStreet", none), "Happy Holidays From Our Street");
+    expect("line: hand-spaced, blank-padded tail", line("Light   Show    88.1 FM", none), "Light Show 88.1 FM");
+    expect("line: the shipped default, a word split with a hyphen", line("Merry   Christ- mas", none), "Merry Christmas");
+    expect("line: plain text is not split", line("Merry Christmas Everyone", none), "Merry Christmas Everyone");
+    expect("line: plain text, runs of spaces and ends", line("WXYZ  FM  Rocks ", none), "WXYZ FM Rocks");
+    expect("line: one screen, trimmed", line("Lights  ", none), "Lights");
+    expect("line: blank", line("        ", none), "");
+    expect("line: empty", line("", none), "");
+    expect("line: | is a space, a long word stays whole", line("Merry|Christmas", none), "Merry Christmas");
+    expect("line: | at a screen boundary is still a space", line("Happy|Holidays|From Our|Street", none), "Happy Holidays From Our Street");
+    expect("line: | joins a word split with a hyphen", line("Merry|Christ-|mas", none), "Merry Christmas");
+    expect("line: | after a free-standing dash keeps it", line("WXYZ -|{Title}", song), "WXYZ - Silent Night");
+    expect("line: | at the ends and doubled", line("|WXYZ||FM|", none), "WXYZ FM");
+    expect("line: song details", line("Holiday|[{Title}]", song), "Holiday Silent Night");
+    expect("line: song details, idle", line("Holiday|[{Title}]", none), "Holiday");
+    expect("line: song details are not split into screens", line("WXYZ    {Title}", song), "WXYZ Silent Night");
+    expect("line: hand-spaced while a song plays", line("Happy   HolidaysFrom OurStreet", song), "Happy Holidays From Our Street");
+    expect("line: escapes", line("\\[Live\\]  a\\|b", none), "[Live] a|b");
 
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

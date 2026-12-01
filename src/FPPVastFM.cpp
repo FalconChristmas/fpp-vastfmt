@@ -114,6 +114,10 @@ public:
     std::string mpcTitle;
     std::string mpcArtist;
 
+    // The song details last sent, so a change of text can be filled with the track on the air.
+    // Worker thread only.
+    RDSFields airFields;
+
     // Temporary overrides driven by FPP commands. Non-empty wins over the
     // configured text; an empty string is how a command restores the
     // configuration, so these are deliberately not "is set" flags.
@@ -462,10 +466,11 @@ public:
             return;
         }
         if (key == "StationText" || key == "RDSTextText") {
-            // Just push the new text; no reason to drop the carrier for it.
+            // Just push the new text; no reason to drop the carrier for it. Fill it with the
+            // track on the air, if any, rather than blanking it until the next one.
             queueWork([this]() {
                 if (si4713 != nullptr && rdsEnabled) {
-                    sendTexts(RDSFields());
+                    sendTexts(airFields);
                 }
             });
             return;
@@ -548,12 +553,21 @@ public:
             }
             si4713->setRDSStation(fragments);
         } else {
+            if (output.find_first_not_of(' ') == std::string::npos) {
+                // Nothing to send, such as "[{Artist} - ]{Title}" with no track. An empty
+                // RadioText only ends the RT+ item, and receivers can keep showing the last
+                // title and artist, so send the station text as a line of its own instead.
+                // Only if that is empty too does the RadioText go blank.
+                output = stationTextAsLine(utf8ToRDS(effectiveStationText()), f);
+                e.artistPos = e.titlePos = -1;
+            }
             LogDebug(VB_PLUGIN, "Setting RDS text to \"%s\"\n", output.c_str());
             si4713->setRDSBuffer(output, e.artistPos, f.artist.length(), e.titlePos, f.title.length());
         }
     }
     // Both texts, for one set of song details.
     void sendTexts(const RDSFields &f) {
+        airFields = f;
         formatAndSendText(effectiveStationText(), f, true);
         formatAndSendText(effectiveRdsText(), f, false);
     }
@@ -678,6 +692,7 @@ public:
                 return;
             }
             QuietUsbAudio quiet(this);
+            airFields = fields;
             formatAndSendText(effectiveStationText(), fields, true);
             if (gen != mediaGeneration) {
                 return;
@@ -989,7 +1004,7 @@ public:
                     station ? "station text" : "RDS text",
                     text.empty() ? "cleared" : ("-> \"" + text + "\"").c_str());
             if (si4713 != nullptr && rdsEnabled) {
-                sendTexts(RDSFields());
+                sendTexts(airFields);
             }
         });
     }

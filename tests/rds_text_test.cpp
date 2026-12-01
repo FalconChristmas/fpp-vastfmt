@@ -179,6 +179,43 @@ int main() {
         expect(a.rt == full, "64 characters decode intact", a.rt);
     }
 
+    // From a track to text with no track in it: a new RT+ item (toggle flipped) titled with the
+    // whole line, and with no text at all the item ends (running bit 0). Without either an RT+
+    // receiver keeps the last title and artist. Block B carries the toggle in bit 4 and the
+    // running bit in bit 3.
+    {
+        FakeChip chip;
+        auto plusBits = [&chip](const std::string &text, int artistPos, int artistLen, int titlePos, int titleLen) {
+            chip.rdsBuff.clear();
+            chip.setRDSBuffer(text, artistPos, artistLen, titlePos, titleLen);
+            int bits = -1;
+            for (auto &d : chip.rdsBuff) {
+                if (d.size() >= 7 && d[1] == 0xB0) bits = d[2] & 0x18;
+            }
+            return bits;
+        };
+        int song = plusBits("Choir - Silent Night", 0, 5, 8, 12);
+        int text = plusBits("Light Show 88.1 FM", -1, 0, -1, 0);
+        expect(song >= 0 && (song & 0x08), "song: RT+ item running", std::to_string(song));
+        expect(text >= 0 && (text & 0x08), "static text after a song: RT+ item running", std::to_string(text));
+        expect(text >= 0 && ((song ^ text) & 0x10), "static text after a song: RT+ toggle flipped", std::to_string(text));
+        song = plusBits("Choir - Silent Night", 0, 5, 8, 12);
+        text = plusBits("", -1, 0, -1, 0);
+        expect(text >= 0 && !(text & 0x08), "no text after a song: RT+ item ended", std::to_string(text));
+        expect(text >= 0 && ((song ^ text) & 0x10), "no text after a song: RT+ toggle flipped", std::to_string(text));
+    }
+    {
+        OnAir s = send("Light Show 88.1 FM", -1, 0, -1, 0);
+        expect(tag(s, TITLE) == "Light Show 88.1 FM", "static text: RT+ title is the whole line", tag(s, TITLE));
+        expect(tag(s, ARTIST) == " ", "static text: RT+ artist is one blank", tag(s, ARTIST));
+        s = send("Lights", -1, 0, -1, 0);
+        expect(tag(s, TITLE) == "Lights", "static text with no space: RT+ title", tag(s, TITLE));
+        expect(tag(s, ARTIST) == "<none>", "static text with no space: no RT+ artist", tag(s, ARTIST));
+        std::string full(64, 'x');
+        s = send(full, -1, 0, -1, 0);
+        expect(tag(s, TITLE) == full, "static text of 64: RT+ title covers it all", tag(s, TITLE));
+    }
+
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }
