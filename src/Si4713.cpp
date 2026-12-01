@@ -266,15 +266,15 @@ void Si4713::beginRDS() {
     //RDS IRQ
     setProperty(SI4713_PROP_TX_RDS_INTERRUPT_SOURCE, 0x0001);
     // program identifier
-    setProperty(SI4713_PROP_TX_RDS_PI, 0x40A7);
+    setProperty(SI4713_PROP_TX_RDS_PI, piCode);
     // 50% mix (default)
     setProperty(SI4713_PROP_TX_RDS_PS_MIX, 0x03);
     //  RDSD0 & RDSMS (default)
     int i = (0x1848 & 0xFB1F) | (pty << 5);
     uint16_t i2 = i;
     setProperty(SI4713_PROP_TX_RDS_PS_MISC, i);
-    // 3 repeats (default)
-    setProperty(SI4713_PROP_TX_RDS_PS_REPEAT_COUNT, 3);
+    // repeats per station-text screen (3 is the chip default)
+    setProperty(SI4713_PROP_TX_RDS_PS_REPEAT_COUNT, psRepeat);
     
     setProperty(SI4713_PROP_TX_RDS_MESSAGE_COUNT, 1);
     setProperty(SI4713_PROP_TX_RDS_PS_AF, 0xE0E0); // no AF
@@ -314,6 +314,8 @@ void Si4713::setRDSBuffer(const std::string &station,
         return;
     }
     lastRDS = station;
+    rtABFlag = !rtABFlag;
+    const uint8_t ab = rtABFlag ? 0x10 : 0;   // block B bit 4; the segment address is bits 0-3
     uint8_t buf[64];
     memset(buf, ' ', 64);
         
@@ -341,12 +343,17 @@ void Si4713::setRDSBuffer(const std::string &station,
             if (i == 0) {
                 sb |= TX_RDS_BUFF_IN_MTBUFF;
             }
-            sendSi4711Command(TX_RDS_BUFF, {sb, 0x20, i, buf[i*4], buf[(i*4)+1], buf[(i*4)+2], buf[(i*4)+3], 0}, resp);
+            sendSi4711Command(TX_RDS_BUFF, {sb, 0x20, (uint8_t)(ab | i), buf[i*4], buf[(i*4)+1], buf[(i*4)+2], buf[(i*4)+3], 0}, resp);
             LogExcess(VB_PLUGIN, "   res:  %2X %2X %2X %2X %2X %2X\n", resp[0], resp[1], resp[2], resp[3], resp[4], resp[5]);
         }
-        uint8_t idx = count;
-        sendSi4711Command(TX_RDS_BUFF, {TX_RDS_BUFF_IN_LDBUFF, 0x20, idx, 0x0d, 0x00, 0x00, 0x00, 0}, resp);
-        LogExcess(VB_PLUGIN, "   res:  %2X %2X %2X %2X %2X %2X\n", resp[0], resp[1], resp[2], resp[3], resp[4], resp[5]);
+        // A full 64 characters needs no end marker, and has no segment left to put one in:
+        // segment 16 does not fit the 4-bit address, and sending it anyway overflowed into the
+        // A/B flag and overwrote segment 0 with the marker, blanking the text on receivers.
+        if (count < 16) {
+            uint8_t idx = count;
+            sendSi4711Command(TX_RDS_BUFF, {TX_RDS_BUFF_IN_LDBUFF, 0x20, (uint8_t)(ab | idx), 0x0d, 0x00, 0x00, 0x00, 0}, resp);
+            LogExcess(VB_PLUGIN, "   res:  %2X %2X %2X %2X %2X %2X\n", resp[0], resp[1], resp[2], resp[3], resp[4], resp[5]);
+        }
         sendRtPlusInfo(1, titlePos, titleLen, 4, artistPos, artistLen);
     } else {
         sendSi4711Command(TX_RDS_BUFF, {TX_RDS_BUFF_IN_MTBUFF, 0, 0, 0, 0, 0, 0});

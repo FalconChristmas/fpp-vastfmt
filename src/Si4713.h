@@ -59,6 +59,9 @@ public:
 
     //RDS stuff
     void setPTY(int i) { pty = i;}
+    void setPI(uint16_t p) { piCode = p; }
+    // How many times each 8-character station-text screen is sent before the next one.
+    void setPSRepeat(int r) { psRepeat = r < 1 ? 1 : (r > 255 ? 255 : r); }
     void beginRDS();
     void setRDSStation(const std::vector<std::string> &station);
     void setRDSBuffer(const std::string &rds,
@@ -92,6 +95,12 @@ private:
     
     bool isEUPremphasis = false;
     int pty = 2;
+    uint16_t piCode = 0x40A7;
+    int psRepeat = 3;
+    // RadioText A/B flag. Flipped whenever the text changes, which is how a receiver knows to
+    // clear what it has rather than overwrite it in place - without it, a shorter title leaves
+    // the end of the previous one on screen.
+    bool rtABFlag = false;
     std::vector<std::string> lastStation;
     std::string lastRDS;
     

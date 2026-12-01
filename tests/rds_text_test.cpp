@@ -32,8 +32,9 @@ static const char *kG0[256] = {
     "ã", "å", "æ", "œ", "ŵ", "ý", "õ", "ø", "þ", "ŋ", "ŕ", "ć", "ś", "ź", "ŧ", " ",
 };
 
-// libfpp expects this from fppd's own executable.
+// libfpp expects these from fppd's own executable.
 std::atomic_int runMainFPPDLoop{1};
+std::atomic_int fppdStopSignalled{0};
 
 class FakeChip : public Si4713 {
 public:
@@ -77,7 +78,7 @@ static OnAir send(const std::string &rds, int artistPos, int artistLen, int titl
     OnAir a;
     std::vector<uint8_t> plus;
     for (auto &d : chip.rdsBuff) {
-        if (d.size() >= 7 && d[1] == 0x20) segs[d[2]] = std::string{(char)d[3], (char)d[4], (char)d[5], (char)d[6]};
+        if (d.size() >= 7 && d[1] == 0x20) segs[d[2] & 0x0F] = std::string{(char)d[3], (char)d[4], (char)d[5], (char)d[6]};
         if (d.size() >= 7 && d[1] == 0xB0) plus = d;
     }
     std::string bytes;
@@ -123,6 +124,60 @@ int main() {
     a = send(longTitle + " - " + band, (int)longTitle.size() + 3, (int)band.size(), 0, (int)longTitle.size());
     // The artist starts at position 61, so characters 61-63 are all that fit in 64.
     expect(tag(a, ARTIST) == "Old", "artist tag clipped at character 64", tag(a, ARTIST));
+
+    // The A/B flag flips with every change of text, and only then, so receivers clear the old
+    // text instead of overwriting it in place. Every segment of one text carries the same flag.
+    {
+        FakeChip chip;
+        auto flags = [&chip]() {
+            std::string f;
+            for (auto &d : chip.rdsBuff) {
+                if (d.size() >= 7 && d[1] == 0x20) f += (d[2] & 0x10) ? 'B' : 'A';
+            }
+            chip.rdsBuff.clear();
+            return f;
+        };
+        chip.setRDSBuffer("First song title", -1, 0, -1, 0);
+        std::string f1 = flags();
+        chip.setRDSBuffer("Second", -1, 0, -1, 0);
+        std::string f2 = flags();
+        chip.setRDSBuffer("Second", -1, 0, -1, 0);
+        std::string f3 = flags();
+        chip.setRDSBuffer("Third", -1, 0, -1, 0);
+        std::string f4 = flags();
+        expect(!f1.empty() && f1.find_first_not_of(f1[0]) == std::string::npos,
+               "one flag across all segments of a text", f1);
+        expect(!f2.empty() && f2[0] != f1[0], "flag flips when the text changes", f1 + " then " + f2);
+        expect(f3.empty(), "unchanged text sends nothing", f3);
+        expect(!f4.empty() && f4[0] == f1[0], "flag flips back on the next change", f2 + " then " + f4);
+    }
+
+    // A full 64 characters: 16 segments, addresses 0-15, and no end marker - there is no
+    // segment 16, and sending one overflowed into the A/B flag and overwrote segment 0.
+    {
+        FakeChip chip;
+        std::string full(64, 'x');
+        for (int i = 0; i < 64; i++) full[i] = 'A' + (i % 26);
+        chip.setRDSBuffer(full, -1, 0, -1, 0);
+        std::map<int, int> perSeg;
+        bool cr = false;
+        uint8_t flag = 0xFF;
+        bool oneFlag = true;
+        for (auto &d : chip.rdsBuff) {
+            if (d.size() < 7 || d[1] != 0x20) continue;
+            perSeg[d[2] & 0x0F]++;
+            if (flag == 0xFF) flag = d[2] & 0x10;
+            oneFlag &= (d[2] & 0x10) == flag;
+            for (int k = 3; k < 7; k++) cr |= d[k] == 0x0d;
+        }
+        bool once = perSeg.size() == 16;
+        for (auto &kv : perSeg) once &= kv.second == 1;
+        expect(once, "64 characters send segments 0-15 once each", std::to_string(perSeg.size()) + " segments");
+        expect(!cr, "64 characters send no end marker", "end marker sent");
+        expect(oneFlag, "64 characters keep one A/B flag", "flag changed mid-text");
+        OnAir a = send(full, -1, 0, -1, 0);
+        expect(a.rt == full, "64 characters decode intact", a.rt);
+    }
 
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

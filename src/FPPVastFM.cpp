@@ -4,6 +4,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <fstream>
 #include <functional>
@@ -26,6 +27,7 @@
 #include "VASTFMT.h"
 #include "I2CSi4713.h"
 #include "RDSCharset.h"
+#include "RDSTemplate.h"
 #include "util/GPIOUtils.h"
 
 #if defined(PLATFORM_BBB) || defined(PLATFORM_BB64)
@@ -348,11 +350,36 @@ public:
         return false;
     }
 
+    // RDS settings that beginRDS() writes to the chip.
+    void applyRDSSettings() {
+        si4713->setPTY(safeStoi(settings["Pty"], 0, "Pty"));
+
+        // The PI code identifies the station; receivers group everything they show by it, so
+        // two transmitters (or a real station) sharing one confuse them. Four hex digits.
+        uint16_t pi = 0x40A7;
+        const std::string &piStr = settings["PICode"];
+        char *end = nullptr;
+        unsigned long v = strtoul(piStr.c_str(), &end, 16);
+        if (!piStr.empty() && end && *end == '\0' && v > 0 && v <= 0xFFFF) {
+            pi = (uint16_t)v;
+        } else if (!piStr.empty()) {
+            LogErr(VB_PLUGIN, "VAST-FMT: PI code \"%s\" is not 4 hex digits - using 40A7\n",
+                   piStr.c_str());
+        }
+        si4713->setPI(pi);
+
+        // Each station-text screen is 4 groups. With half the RDS groups going to station text
+        // (the chip's PS mix setting) that is ~0.7 s per repeat, so the setting in seconds maps
+        // to repeats at ~1.4 per second. With no RadioText queued the screens step about twice
+        // as fast.
+        int secs = safeStoi(settings["PSScreenTime"], 2, "PSScreenTime");
+        si4713->setPSRepeat((int)std::lround(secs * 1.43));
+    }
+
     void initRDS() {
         LogInfo(VB_PLUGIN, "Enabling RDS\n");
         si4713->beginRDS();
-        formatAndSendText(effectiveStationText(), "", "", true);
-        formatAndSendText(effectiveRdsText(), "", "", false);
+        sendTexts(RDSFields());
     }
     
     void startVast() {
@@ -369,7 +396,7 @@ public:
                     LogWarn(VB_PLUGIN, "VAST-FMT: the transmitter did not confirm enabling audio\n");
                 }
 
-                si4713->setPTY(safeStoi(settings["Pty"], 0, "Pty"));
+                applyRDSSettings();
                 
                 std::string asq = si4713->getASQ();
                 LogInfo(VB_PLUGIN, "VAST-FMT: %s\n", asq.c_str());
@@ -388,6 +415,7 @@ public:
         if (si4713 == nullptr) {
             if (initVast()) {
                 rdsOnly = true;
+                applyRDSSettings();
                 rdsEnabled = settings["EnableRDS"] == "True";
                 if (rdsEnabled) {
                     initRDS();
@@ -424,8 +452,7 @@ public:
                 mpcTitle.clear();
                 mpcArtist.clear();
                 queueWork([this]() {
-                    formatAndSendText(effectiveStationText(), "", "", true);
-                    formatAndSendText(effectiveRdsText(), "", "", false);
+                    sendTexts(RDSFields());
                 });
             }
             return;
@@ -438,8 +465,7 @@ public:
             // Just push the new text; no reason to drop the carrier for it.
             queueWork([this]() {
                 if (si4713 != nullptr && rdsEnabled) {
-                    formatAndSendText(effectiveStationText(), "", "", true);
-                    formatAndSendText(effectiveRdsText(), "", "", false);
+                    sendTexts(RDSFields());
                 }
             });
             return;
@@ -484,49 +510,23 @@ public:
         }
     }
     
-    void formatAndSendText(const std::string &textUtf8, const std::string &artistUtf8, const std::string &titleUtf8, bool station) {
-        // Work in the RDS character set from here on: one byte per on-air character, so the
-        // 8-character PS split, the 64-character RadioText limit and the RT+ positions below
-        // are all counted the way a receiver counts them.
-        const std::string text = utf8ToRDS(textUtf8);
-        const std::string artist = utf8ToRDS(artistUtf8);
-        const std::string title = utf8ToRDS(titleUtf8);
-        std::string output;
-        
-        int artistIdx = -1;
-        int titleIdx = -1;
-
+    // Expands a template and sends it. The template and every field are converted to the RDS
+    // character set first, so the 8-character PS screens, the 64-character RadioText limit and
+    // the RT+ positions are all counted the way a receiver counts them.
+    void formatAndSendText(const std::string &textUtf8, const RDSFields &fieldsUtf8, bool station) {
         if (!si4713)
             return;
 
-        for (int x = 0; x < text.length(); x++) {
-            if (text[x] == '[') {
-                if (artist == "" && title == "") {
-                    while (text[x] != ']' && x < text.length()) {
-                        x++;
-                    }
-                }
-            } else if (text[x] == ']') {
-                //nothing
-            } else if (text[x] == '{') {
-                const static std::string ARTIST = "{Artist}";
-                const static std::string TITLE = "{Title}";
-                std::string subs = text.substr(x);
-                if (subs.rfind(ARTIST) == 0) {
-                    artistIdx = output.length();
-                    x += ARTIST.length() - 1;
-                    output += artist;
-                } else if (subs.rfind(TITLE) == 0) {
-                    titleIdx = output.length();
-                    x += TITLE.length() - 1;
-                    output += title;
-                } else {
-                    output += text[x];
-                }
-            } else {
-                output += text[x];
-            }
-        }
+        RDSFields f;
+        f.title = utf8ToRDS(fieldsUtf8.title);
+        f.artist = utf8ToRDS(fieldsUtf8.artist);
+        f.album = utf8ToRDS(fieldsUtf8.album);
+        f.genre = utf8ToRDS(fieldsUtf8.genre);
+        f.track = utf8ToRDS(fieldsUtf8.track);
+        f.length = utf8ToRDS(fieldsUtf8.length);
+        RDSExpanded e = expandRDSTemplate(utf8ToRDS(textUtf8), f, station ? 8 : 0);
+        std::string &output = e.text;
+
         if (station) {
             LogDebug(VB_PLUGIN, "Setting RDS Station text to \"%s\"\n", output.c_str());
             std::vector<std::string> fragments;
@@ -549,10 +549,44 @@ public:
             si4713->setRDSStation(fragments);
         } else {
             LogDebug(VB_PLUGIN, "Setting RDS text to \"%s\"\n", output.c_str());
-            si4713->setRDSBuffer(output, artistIdx, artist.length(), titleIdx, title.length());
+            si4713->setRDSBuffer(output, e.artistPos, f.artist.length(), e.titlePos, f.title.length());
         }
     }
-    
+    // Both texts, for one set of song details.
+    void sendTexts(const RDSFields &f) {
+        formatAndSendText(effectiveStationText(), f, true);
+        formatAndSendText(effectiveRdsText(), f, false);
+    }
+
+    // The song details for the templates. A file with no title tag falls back to its file
+    // name, without the extension, rather than leaving the RadioText blank.
+    static RDSFields fieldsFor(const Json::Value &entry, const MediaDetails &md) {
+        RDSFields f;
+        f.title = md.title;
+        f.artist = md.artist;
+        f.album = md.album;
+        f.genre = md.genre;
+        if (md.track > 0) {
+            f.track = std::to_string(md.track);
+        }
+        f.length = RDSFields::formatLength(md.length);
+        if (f.title.empty()) {
+            std::string file = entry.get("mediaName", "").asString();
+            if (file.empty()) {
+                file = entry.get("mediaFilename", "").asString();   // remote mode
+            }
+            size_t slash = file.find_last_of('/');
+            if (slash != std::string::npos) {
+                file = file.substr(slash + 1);
+            }
+            size_t dot = file.find_last_of('.');
+            if (dot != std::string::npos && dot > 0) {
+                file.resize(dot);
+            }
+            f.title = file;
+        }
+        return f;
+    }
 
     virtual void playlistCallback(const Json::Value &playlist, const std::string &action, const std::string &section, int item) {
         if (action != "query_next" && action != lastLoggedAction) {
@@ -587,8 +621,7 @@ public:
         std::string act = action;
         queueWork([this, act]() {
             if (act == "stop" && rdsEnabled) {
-                formatAndSendText(effectiveStationText(), "", "", true);
-                formatAndSendText(effectiveRdsText(), "", "", false);
+                sendTexts(RDSFields());
             }
             // FPP only sends "start" when the player was idle. Anything else
             // - a playlist started while one is already running, "Start
@@ -609,12 +642,6 @@ public:
         if (!rdsEnabled) {
             return;
         }
-        std::string title = mediaDetails.title;
-        std::string artist = mediaDetails.artist;
-        std::string album = mediaDetails.album;
-        int track = mediaDetails.track;
-        int length = mediaDetails.length;
-
         // Bump the volume down and back up to work around Vast-FMT 212R issue
         if (settings["EnableVolumeChangeHack"] == "1") {
             Json::Value cmd;
@@ -630,10 +657,11 @@ public:
             CommandManager::INSTANCE.run(cmd);
         }
         
-        std::string type = playlist["currentEntry"]["type"].asString();
-        if (type != "both" && type != "media") {
-            title = "";
-            artist = "";
+        const Json::Value &entry = playlist["currentEntry"];
+        std::string type = entry["type"].asString();
+        RDSFields fields;
+        if (type == "both" || type == "media") {
+            fields = fieldsFor(entry, mediaDetails);
         }
         
         // FPP calls this on the playlist thread just before it opens the
@@ -645,20 +673,20 @@ public:
         // each stall would put a dropout in the broadcast. The work runs on
         // the worker, which owns the device, and the wait is bounded.
         uint64_t gen = ++mediaGeneration;
-        auto job = runOnWorker([this, gen, artist, title](RadioJob &) {
+        auto job = runOnWorker([this, gen, fields](RadioJob &) {
             if (gen != mediaGeneration || si4713 == nullptr || !rdsEnabled) {
                 return;
             }
             QuietUsbAudio quiet(this);
-            formatAndSendText(effectiveStationText(), artist, title, true);
+            formatAndSendText(effectiveStationText(), fields, true);
             if (gen != mediaGeneration) {
                 return;
             }
-            formatAndSendText(effectiveRdsText(), artist, title, false);
+            formatAndSendText(effectiveRdsText(), fields, false);
         }, 15000);
         if (!job && running) {
             LogWarn(VB_PLUGIN, "VAST-FMT: RDS update for \"%s\" is still running; "
-                    "starting the media without waiting for it\n", title.c_str());
+                    "starting the media without waiting for it\n", fields.title.c_str());
         }
     }
     
@@ -961,8 +989,7 @@ public:
                     station ? "station text" : "RDS text",
                     text.empty() ? "cleared" : ("-> \"" + text + "\"").c_str());
             if (si4713 != nullptr && rdsEnabled) {
-                formatAndSendText(effectiveStationText(), "", "", true);
-                formatAndSendText(effectiveRdsText(), "", "", false);
+                sendTexts(RDSFields());
             }
         });
     }
@@ -1022,8 +1049,10 @@ public:
                     mpcArtist = a;
                     LogInfo(VB_PLUGIN, "VAST-FMT: After Hours \"%s\"%s%s\n", t.c_str(),
                             a.empty() ? "" : " by ", a.c_str());
-                    formatAndSendText(effectiveStationText(), a, t, true);
-                    formatAndSendText(effectiveRdsText(), a, t, false);
+                    RDSFields f;
+                    f.title = t;
+                    f.artist = a;
+                    sendTexts(f);
                 }
                 lk.lock();
             }
@@ -1119,8 +1148,10 @@ public:
         setIfNotFound("AntCap", "0");
         setIfNotFound("EnableRDS", "False");
         setIfNotFound("StationText", "Merry   Christ- mas", true);
-        setIfNotFound("RDSTextText", "[{Artist} - {Title}]", true);
+        setIfNotFound("RDSTextText", "[{Artist} - ]{Title}", true);
         setIfNotFound("Pty", "2");
+        setIfNotFound("PICode", "40A7");
+        setIfNotFound("PSScreenTime", "2");
         
         setIfNotFound("Connection", "USB");
         setIfNotFound("EnableVolumeChangeHack", "0");

@@ -33,8 +33,10 @@
             "settings": [
                 "EnableRDS",
                 "StationText",
+                "PSScreenTime",
                 "RDSTextText",
                 "Pty",
+                "PICode",
                 "AfterHoursRDS"
             ]
         }
@@ -155,7 +157,7 @@
         "StationText": {
             "name": "StationText",
             "description": "Station Text",
-            "tip": "The station name radios display. RDS sends this 8 characters at a time, so it is padded into 8-character screens and the breaks land wherever the padding puts them - the preview under this field shows exactly what a radio will step through. Max 64 characters.",
+            "tip": "The station name radios display. RDS sends this 8 characters at a time, so it is padded into 8-character screens - the preview under this field shows exactly what a radio will step through. Put | where the next screen should start, to keep a word off a screen break. Song details can be used here too; see RDS Text. Max 64 characters.",
             "restart": 0,
             "reboot": 0,
             "type": "text",
@@ -163,14 +165,25 @@
             "size": 32,
             "maxlength": 64
         },
+        "PSScreenTime": {
+            "name": "PSScreenTime",
+            "description": "Station Text Screen Time",
+            "tip": "Roughly how many seconds each 8-character screen of the station text stays up before the next. Screens that change every second or two are hard to read on many radios, especially in a car. Approximate: the chip shares its RDS time between station text and RDS text, and steps faster when there is no RDS text to send.",
+            "restart": 0,
+            "reboot": 0,
+            "type": "number",
+            "default": 2,
+            "min": 1,
+            "max": 10
+        },
         "RDSTextText": {
             "name": "RDSTextText",
             "description": "RDS Text",
-            "tip": "The scrolling text radios display. Use {Artist} and {Title} where the current song's details should go; anything inside [ ] is left out when no media is playing. Max 64 characters.",
+            "tip": "The scrolling text radios display. {Title}, {Artist}, {Album}, {Genre}, {Track} and {Length} are replaced by the current song's details; a song with no title tag uses its file name. Anything inside [ ] is left out when none of the details in it are known, so [{Artist} - ]{Title} drops the dash for a song with no artist, and [ ] holding plain text is left out when nothing is playing. Use \\ before a character to send it as it is, for example \\[ . Max 64 characters. The help for this page (F1) has the full list and examples.",
             "restart": 0,
             "reboot": 0,
             "type": "text",
-            "default": "[{Artist} - {Title}]",
+            "default": "[{Artist} - ]{Title}",
             "size": 32,
             "maxlength": 64
         },
@@ -214,6 +227,18 @@
                 "28 - --- / Folk": 28,
                 "29 - Weather / Documentary": 29
             }
+        },
+        "PICode": {
+            "name": "PICode",
+            "description": "PI Code",
+            "tip": "The RDS Programme Identification code, 4 hex digits. Radios use it to tell stations apart and file everything they show under it, so change it if another transmitter nearby - another show, or a licensed station - uses the same one.",
+            "restart": 0,
+            "reboot": 0,
+            "level": 1,
+            "type": "text",
+            "default": "40A7",
+            "size": 4,
+            "maxlength": 4
         },
         "AudioLimitter": {
             "name": "AudioLimitter",

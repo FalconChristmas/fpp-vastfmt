@@ -21,12 +21,21 @@
 ?>
 
 <?php $vfmFreqNote = "Not sure which frequency to use? <a href=\"https://radio-locator.com/cgi-bin/vacant\" target=\"_blank\" rel=\"noopener noreferrer\">radio-locator.com</a> lists the vacant FM channels for your area."; ?>
+<?php
+// FPP opens help/plugin_setup.php for F1 and Help > Help for This Page. Say so, since few people
+// know the key; the guard covers a page loaded without FPP's own scripts.
+$vfmHelpLink = "<a href=\"javascript:void(0)\" onclick=\"if (typeof DisplayHelp === 'function') DisplayHelp();\">";
+$vfmRdsNote = "Station Text and RDS Text can include the current song's details, such as {Title} and {Artist}. "
+            . $vfmHelpLink . "See the help</a> for the full list and examples.";
+?>
+<p class="text-body">What each setting does is described in the <?= $vfmHelpLink ?>help for this
+page</a> (F1, or Help &rarr; Help for This Page).</p>
 <div id="global" class="settings">
 <?
 PrintSettingGroup("VASTFMTHardware", "", "", 1, "fpp-vastfmt");
 PrintSettingGroup("VASTFMTPlugin", "", "", 1, "fpp-vastfmt");
 PrintSettingGroup("VASTFMTRadio", "", $vfmFreqNote, 1, "fpp-vastfmt");
-PrintSettingGroup("VASTFMTRDS", "", "", 1, "fpp-vastfmt");
+PrintSettingGroup("VASTFMTRDS", "", $vfmRdsNote, 1, "fpp-vastfmt");
 ?>
 </div>
 
@@ -98,11 +107,34 @@ function vfmSetText(id, text, warn) {
 // PrintSetting emits id= but no name=, and carries its own inline onChange
 // that saves the setting - so look the field up by id and ADD a listener
 // rather than replacing anything.
+// What the station text expands to while nothing is playing - the same rules as
+// expandRDSTemplate() in src/RDSTemplate.h, with every song detail empty: song
+// fields vanish, [ ] groups are left out, | pads to the next 8-character screen
+// and \ sends the next character as it is.
+function vfmIdleStationText(t) {
+    var out = '', groupStart = -1;
+    var fields = ['{Title}', '{Artist}', '{Album}', '{Genre}', '{Track}', '{Length}'];
+    for (var i = 0; i < t.length; i++) {
+        var c = t[i];
+        if (c === '\\' && i + 1 < t.length) { out += t[++i]; continue; }
+        if (c === '[' && groupStart < 0) { groupStart = out.length; continue; }
+        if (c === ']' && groupStart >= 0) { out = out.substr(0, groupStart); groupStart = -1; continue; }
+        if (c === '|') { while (out.length % 8) out += ' '; continue; }
+        if (c === '{') {
+            var f = fields.find(function(n) { return t.substr(i, n.length) === n; });
+            if (f) { i += f.length - 1; continue; }
+        }
+        out += c;
+    }
+    if (groupStart >= 0) out = out.substr(0, groupStart);
+    return out;
+}
+
 function vfmUpdatePsPreview() {
     var inp = document.getElementById('StationText');
     var wrap = document.getElementById('vfmPsPreviewWrap');
     if (!inp || !wrap) return;
-    var txt = inp.value || '';
+    var txt = vfmIdleStationText(inp.value || '');
     var chunks = document.getElementById('vfmPsChunks');
     chunks.innerHTML = '';
     if (!txt.length) { wrap.style.display = 'none'; return; }
