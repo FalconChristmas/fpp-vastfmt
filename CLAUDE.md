@@ -20,9 +20,11 @@ It broadcasts whatever audio FPP plays and sends RDS (PS and RadioText).
 | `src/I2CSi4713.cpp/.h` | I2C transport, including the reset-pin sequence |
 | `src/bitstream.c/.h` | RDS bit packing |
 | `src/RDSCharset.h` | UTF-8 → RDS character set (E.1), one byte per character. `formatAndSendText()` converts its inputs once at the top, so the PS split and RT+ positions after it are in on-air characters; `Si4713` takes RDS bytes. Shared verbatim with fpp-kfmt |
-| `tests/` | Test of the RDS text path against a fake chip; needs an FPP tree (`make -C tests SRCDIR=/opt/fpp/src`) |
+| `src/RDSTemplate.h` | Station/RDS text template expansion (`{Title}`, `[ ]`, `\|`, `\\`). Header-only and FPP-free; runs on RDS bytes, so its positions and padding are on-air characters. `plugin_setup.php`'s preview mirrors it for the idle case - change both together |
+| `tests/` | `rds_template_test` (templates, builds anywhere) and `rds_text_test` (the RDS text path against a fake chip; needs an FPP tree): `make -C tests SRCDIR=/opt/fpp/src` |
 | `settings.json` | Setting metadata: types, ranges, tooltips, Advanced gating |
 | `plugin_setup.php` | Settings page, status panel, station-text preview |
+| `help/plugin_setup.php` | The page's help (F1 / Help → Help for This Page; FPP finds it by that path). Describes every setting and the text tokens - update it with `settings.json` |
 | `scripts/fpp_install.sh`, `fpp_uninstall.sh` | Lifecycle (build in place) |
 | `callbacks.sh` | **Must stay in the repo root** — see below |
 
@@ -217,8 +219,10 @@ What the plugin does is stop it, briefly, between songs:
   One status read is two requests (~10 s while streaming), and the settings
   page polls every 1.5 s. While streaming it gets the last reading, and the
   page says the input level is not read during playback.
-- A track with no artist or title tags produces the same empty RadioText as
-  the one before it, so it sends nothing and pauses nothing.
+- Only a change is sent: `setRDSStation()`/`setRDSBuffer()` skip text that
+  matches what the chip already has, and then nothing is paused. A track with
+  no title tag uses its file name as the title, so it changes the RadioText -
+  and pauses the stream - like a tagged one.
 
 The real fix belongs in the kernel's musb host driver.
 
