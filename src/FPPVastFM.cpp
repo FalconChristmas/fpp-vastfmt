@@ -562,11 +562,11 @@ public:
             }
             si4713->setRDSStation(fragments);
         } else {
-            if (output.find_first_not_of(' ') == std::string::npos) {
-                // Nothing to send, such as "[{Artist} - ]{Title}" with no track. An empty
-                // RadioText only ends the RT+ item, and receivers can keep showing the last
-                // title and artist, so send the station text as a line of its own instead.
-                // Only if that is empty too does the RadioText go blank.
+            if (output.find_first_not_of(' ') == std::string::npos &&
+                    tmpl.find_first_not_of(' ') != std::string::npos) {
+                // The template came out empty, such as "[{Artist} - ]{Title}" with no track:
+                // send the station text as a line of its own rather than leave the RadioText
+                // blank. An RDS Text left blank on purpose stays blank.
                 output = stationTextAsLine(utf8ToRDS(effectiveStationText()), f);
                 e.artistPos = e.titlePos = -1;
             }

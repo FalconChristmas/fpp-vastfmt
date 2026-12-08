@@ -70,8 +70,9 @@ word, after leaving out a <code>(...)</code> or <code>[...]</code> at the end of
 </p>
 <p>
 Both can include details of the song that is playing, using the tokens below. They are filled in
-as each song starts, and cleared when the playlist stops. When the RDS Text comes out blank, the
-Station Text is sent in its place, as one line.
+as each song starts, and cleared when the playlist stops. When the RDS Text comes out blank, such
+as <code>[{Artist} - ]{Title}</code> with nothing playing, the Station Text is sent in its place,
+as one line. An RDS Text left empty stays empty.
 </p>
 
 <div class='fppTableWrapper fppTableWrapperAsTable'>
