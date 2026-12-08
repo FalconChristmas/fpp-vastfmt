@@ -138,20 +138,24 @@ inline RDSExpanded expandRDSTemplate(const std::string &tmpl, const RDSFields &f
 // space, or joins a word split with a hyphen ("Merry|Christ-|mas" gives "Merry Christmas"), and
 // runs of spaces become one.
 //
-// Text can also be spaced by hand for the 8-character screens: "Happy   HolidaysFrom OurStreet"
-// shows as "Happy", "Holidays", "From Our", "Street". With no "|" and no song details in it, a
-// screen other than the last that ends in two spaces is taken as that, and every screen break is
-// then treated as a "|". It is a heuristic: "Joy To  The World" comes out "Joy To The Worl d".
+// Text spaced by hand for the 8-character screens needs nothing more: its padding is runs of
+// spaces. The one thing put back is a word hyphenated by hand at a screen break, as in the shipped
+// "Merry   Christ- mas": with no "|" and no song details in it, a screen that ends in a hyphen
+// after a letter (and any spaces), followed by a screen that starts with a letter, is joined like
+// "-|". Screens are not split anywhere else; text that runs words across a screen break, like
+// "HolidaysFrom", should use "|". Guessing at those once turned "Lights  On Elm St" into
+// "Lights On Elm S t".
 inline std::string stationTextAsLine(const std::string &tmpl, const RDSFields &f) {
     std::string text = expandRDSTemplate(tmpl, f, -1).text;
-    if (text.find('\n') == std::string::npos &&
+    if (text.size() > 8 && text.find('\n') == std::string::npos &&
         text == expandRDSTemplate(tmpl, RDSFields(), -1).text) {
-        bool spaced = false;
-        for (size_t x = 8; x < text.size(); x += 8) {
-            spaced |= text[x - 1] == ' ' && text[x - 2] == ' ';
-        }
-        for (size_t x = 8; spaced && x < text.size(); x += 9) {
-            text.insert(x, 1, '\n');
+        // From the last break back, so an insertion does not move the breaks still to check.
+        for (size_t x = (text.size() - 1) / 8 * 8; x >= 8; x -= 8) {
+            size_t last = text.find_last_not_of(' ', x - 1);
+            if (last != std::string::npos && last > x - 8 && text[last] == '-' &&
+                    text[last - 1] != ' ' && text[x] != ' ') {
+                text.insert(x, 1, '\n');
+            }
         }
     }
 

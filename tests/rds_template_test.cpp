@@ -85,7 +85,13 @@ int main() {
     expectInt("no artist placeholder", e.artistPos, -1);
 
     // An empty RDS text falls back to the station text as one line.
-    expect("line: hand-spaced screens", line("Happy   HolidaysFrom OurStreet", none), "Happy Holidays From Our Street");
+    expect("line: hand-spaced screens", line("Happy   Holidays", none), "Happy Holidays");
+    expect("line: words run across a break are not split", line("Happy   HolidaysFrom OurStreet", none), "Happy HolidaysFrom OurStreet");
+    expect("line: a double space is not a screen break", line("Lights  On Elm St", none), "Lights On Elm St");
+    expect("line: a double space is not a screen break, 2", line("Joy To  The World", none), "Joy To The World");
+    expect("line: a hyphen at a break, filling the screen", line("Merry   Christm-as", none), "Merry Christmas");
+    expect("line: a free-standing dash at a break stays", line("WXYZ  - Lights", none), "WXYZ - Lights");
+    expect("line: a hyphen inside a word stays", line("Merry   Jay-Z Show", none), "Merry Jay-Z Show");
     expect("line: hand-spaced, blank-padded tail", line("Light   Show    88.1 FM", none), "Light Show 88.1 FM");
     expect("line: the shipped default, a word split with a hyphen", line("Merry   Christ- mas", none), "Merry Christmas");
     expect("line: plain text is not split", line("Merry Christmas Everyone", none), "Merry Christmas Everyone");
@@ -101,7 +107,7 @@ int main() {
     expect("line: song details", line("Holiday|[{Title}]", song), "Holiday Silent Night");
     expect("line: song details, idle", line("Holiday|[{Title}]", none), "Holiday");
     expect("line: song details are not split into screens", line("WXYZ    {Title}", song), "WXYZ Silent Night");
-    expect("line: hand-spaced while a song plays", line("Happy   HolidaysFrom OurStreet", song), "Happy Holidays From Our Street");
+    expect("line: hand-hyphenated while a song plays", line("Merry   Christ- mas", song), "Merry Christmas");
     expect("line: escapes", line("\\[Live\\]  a\\|b", none), "[Live] a|b");
 
     // A long title is shortened before it goes into the line.
