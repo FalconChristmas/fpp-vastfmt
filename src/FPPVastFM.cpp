@@ -532,13 +532,20 @@ public:
         const std::string tmpl = utf8ToRDS(textUtf8);
         RDSExpanded e = expandRDSTemplate(tmpl, f, station ? 8 : 0);
         std::string &output = e.text;
-        if (!station && e.titlePos >= 0 && output.size() > 64 &&
-                output.size() - f.title.size() < 64) {
+        if (!station && e.titlePos >= 0 && !f.title.empty() && output.size() > 64) {
             // Too long for RadioText: shorten the title where it reads best, and fill the
-            // template again with that. If the rest of the line has no room for any of it, the
-            // line is sent as it is, and cut.
-            f.title = fitTitleToRoom(f.title, 64 - (output.size() - f.title.size()));
-            e = expandRDSTemplate(tmpl, f, 0);
+            // template again with that. The template can hold {Title} more than once, so count
+            // how often it went in: one more character of title lengthens the line that much.
+            // If the rest of the line has no room for any of it, the line is sent as it is, and
+            // cut.
+            RDSFields longer = f;
+            longer.title += 'x';
+            size_t uses = expandRDSTemplate(tmpl, longer, 0).text.size() - output.size();
+            size_t rest = output.size() - uses * f.title.size();
+            if (uses > 0 && rest < 64 && (64 - rest) / uses > 0) {
+                f.title = fitTitleToRoom(f.title, (64 - rest) / uses);
+                e = expandRDSTemplate(tmpl, f, 0);
+            }
         }
 
         if (station) {
