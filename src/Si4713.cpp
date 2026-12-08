@@ -362,22 +362,18 @@ void Si4713::setRDSBuffer(const std::string &station,
         }
         if ((titlePos >= 0 && titleLen > 0) || (artistPos >= 0 && artistLen > 0)) {
             // A tag ends where the sent text does.
-            sendRtPlusInfo(1, titlePos, std::min(titleLen, sl - titlePos),
-                           4, artistPos, std::min(artistLen, sl - artistPos));
+            sendRtPlusInfo(RTPLUS_ITEM_TITLE, titlePos, std::min(titleLen, sl - titlePos),
+                           RTPLUS_ITEM_ARTIST, artistPos, std::min(artistLen, sl - artistPos));
         } else {
-            // Text with no track in it goes out as a new RT+ item titled with the whole line. An
-            // RT+ receiver only moves its display for a new tagged item, and some keep the
-            // previous artist until a new ITEM.ARTIST tag arrives, so the artist tag covers one
-            // space in the line: a tag is at least one character, and a blank one clears it.
-            int blank = sl - 1;
-            while (blank >= 0 && buf[blank] != ' ') {
-                blank--;
-            }
-            sendRtPlusInfo(1, 0, sl, 4, blank, 1);
+            // Text with no track in it is not a song, so it is not tagged as one: the whole line
+            // is tagged as the station's long name, with no item running. The toggle still
+            // flips, so receivers drop the last title and artist. fpp-kfmt sends its idle
+            // station text the same way.
+            sendRtPlusInfo(RTPLUS_STATIONNAME_LONG, 0, sl, 0, -1, 0);
         }
     } else {
         sendSi4711Command(TX_RDS_BUFF, {TX_RDS_BUFF_IN_MTBUFF, 0, 0, 0, 0, 0, 0});
-        sendRtPlusInfo(1, -1, 0, 4, -1, 0);
+        sendRtPlusInfo(0, -1, 0, 0, -1, 0);
     }
     sendTimestamp();
 
@@ -415,10 +411,14 @@ void Si4713::sendRtPlusInfo(int content1, int content1_pos, int content1_len,
     }
     content2_len = std::min(content2_len, 32);   // the second length marker has only 5 bits
 
-    // With no tag the group still goes out, with the item running bit cleared and the toggle
-    // flipped: that is how a receiver learns the item has ended. Sending nothing left RT+
-    // receivers showing the last title and artist after the text changed.
-    const bool tagged = content1_len || content2_len;
+    // The group goes out with every RadioText change, with the toggle flipped. The item running
+    // bit is set only while an ITEM tag (a song's title, artist and so on) is in it; cleared, it
+    // tells a receiver the song has ended. Sending no group at all left RT+ receivers showing
+    // the last title and artist after the text changed.
+    auto isItem = [](int type, int len) {
+        return len > 0 && type >= RTPLUS_ITEM_TITLE && type <= RTPLUS_ITEM_LAST;
+    };
+    const bool running = isItem(content1, content1_len) || isItem(content2, content2_len);
     memset (msg, 0x00, 6);
     bitstream_t *bs = nullptr;
     bs_create(&bs);
@@ -427,9 +427,9 @@ void Si4713::sendRtPlusInfo(int content1, int content1_pos, int content1_len,
     bs_put(bs, 0x00, 3);                    //seek to start pos
     rtplus_toggle_bit = !rtplus_toggle_bit; //if we using RT+, update information!
     bs_put(bs, rtplus_toggle_bit, 1);       //Item toggle bit
-    bs_put(bs, tagged ? 1 : 0, 1);          //Item running bit
+    bs_put(bs, running ? 1 : 0, 1);         //Item running bit
     LogDebug(VB_PLUGIN, "Si4713: RT+ running=%d toggle=%d tag1=%d@%d+%d tag2=%d@%d+%d\n",
-             tagged ? 1 : 0, rtplus_toggle_bit, content1, content1_pos, content1_len,
+             running ? 1 : 0, rtplus_toggle_bit, content1, content1_pos, content1_len,
              content2, content2_pos, content2_len);
 
     if (content1_len) {

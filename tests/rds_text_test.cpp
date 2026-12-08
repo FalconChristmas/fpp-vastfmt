@@ -104,7 +104,7 @@ static std::string tag(const OnAir &a, int ct) {
 }
 
 int main() {
-    const int TITLE = 1, ARTIST = 4;
+    const int TITLE = 1, ARTIST = 4, STATIONNAME_LONG = 32;
 
     // "{Title} - {Artist}" filled the way formatAndSendText() does it.
     std::string title = utf8ToRDS("Feliz Año Nuevo"), artist = utf8ToRDS("José Pérez");
@@ -181,10 +181,9 @@ int main() {
         expect(a.rt == full, "64 characters decode intact", a.rt);
     }
 
-    // From a track to text with no track in it: a new RT+ item (toggle flipped) titled with the
-    // whole line, and with no text at all the item ends (running bit 0). Without either an RT+
-    // receiver keeps the last title and artist. Block B carries the toggle in bit 4 and the
-    // running bit in bit 3.
+    // From a track to text with no track in it, with or without text: the toggle flips and the
+    // item ends (running bit 0). Without that an RT+ receiver keeps the last title and artist.
+    // Block B carries the toggle in bit 4 and the running bit in bit 3.
     {
         FakeChip chip;
         auto plusBits = [&chip](const std::string &text, int artistPos, int artistLen, int titlePos, int titleLen) {
@@ -199,7 +198,7 @@ int main() {
         int song = plusBits("Choir - Silent Night", 0, 5, 8, 12);
         int text = plusBits("Light Show 88.1 FM", -1, 0, -1, 0);
         expect(song >= 0 && (song & 0x08), "song: RT+ item running", std::to_string(song));
-        expect(text >= 0 && (text & 0x08), "static text after a song: RT+ item running", std::to_string(text));
+        expect(text >= 0 && !(text & 0x08), "static text after a song: RT+ item ended", std::to_string(text));
         expect(text >= 0 && ((song ^ text) & 0x10), "static text after a song: RT+ toggle flipped", std::to_string(text));
         song = plusBits("Choir - Silent Night", 0, 5, 8, 12);
         text = plusBits("", -1, 0, -1, 0);
@@ -207,15 +206,14 @@ int main() {
         expect(text >= 0 && ((song ^ text) & 0x10), "no text after a song: RT+ toggle flipped", std::to_string(text));
     }
     {
+        // Text with no track in it is tagged as the station's long name, never as a song.
         OnAir s = send("Light Show 88.1 FM", -1, 0, -1, 0);
-        expect(tag(s, TITLE) == "Light Show 88.1 FM", "static text: RT+ title is the whole line", tag(s, TITLE));
-        expect(tag(s, ARTIST) == " ", "static text: RT+ artist is one blank", tag(s, ARTIST));
-        s = send("Lights", -1, 0, -1, 0);
-        expect(tag(s, TITLE) == "Lights", "static text with no space: RT+ title", tag(s, TITLE));
-        expect(tag(s, ARTIST) == "<none>", "static text with no space: no RT+ artist", tag(s, ARTIST));
+        expect(tag(s, STATIONNAME_LONG) == "Light Show 88.1 FM", "static text: RT+ station name is the whole line", tag(s, STATIONNAME_LONG));
+        expect(tag(s, TITLE) == "<none>", "static text: no RT+ title", tag(s, TITLE));
+        expect(tag(s, ARTIST) == "<none>", "static text: no RT+ artist", tag(s, ARTIST));
         std::string full(64, 'x');
         s = send(full, -1, 0, -1, 0);
-        expect(tag(s, TITLE) == full, "static text of 64: RT+ title covers it all", tag(s, TITLE));
+        expect(tag(s, STATIONNAME_LONG) == full, "static text of 64: RT+ station name covers it all", tag(s, STATIONNAME_LONG));
     }
 
     // A line over 64 is cut at a word, and the RT+ tags end where the sent text does.

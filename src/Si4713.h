@@ -74,6 +74,11 @@ public:
     void setAudioGain(int i) {audioGain = i;}
     void setAudioCompressionThreshold(int i) { audioCompressionThreshold = i;}
 private:
+    // RT+ content types (the RT+ specification's class codes). 1-11 are the ITEM classes.
+    static constexpr int RTPLUS_ITEM_TITLE = 1;
+    static constexpr int RTPLUS_ITEM_ARTIST = 4;
+    static constexpr int RTPLUS_ITEM_LAST = 11;
+    static constexpr int RTPLUS_STATIONNAME_LONG = 32;
     void sendRtPlusInfo(int content1, int content1_pos, int content1_len,
                         int content2, int content2_pos, int content2_len);
 
