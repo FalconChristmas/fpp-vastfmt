@@ -49,7 +49,8 @@ struct RDSExpanded {
     int titlePos = -1;
 };
 
-// screen: the screen width "|" pads to, or 0 where "|" is literal.
+// screen: the screen width "|" pads to, 0 where "|" is literal, or -1 to mark it with a newline
+// (which neither a template nor a field can hold: utf8ToRDS() makes control characters spaces).
 inline RDSExpanded expandRDSTemplate(const std::string &tmpl, const RDSFields &f, int screen) {
     struct Field {
         const char *name;
@@ -93,6 +94,8 @@ inline RDSExpanded expandRDSTemplate(const std::string &tmpl, const RDSFields &f
             if (rem) {
                 o.append(screen - rem, ' ');
             }
+        } else if (c == '|' && screen < 0) {
+            o += '\n';
         } else if (c == '{') {
             const Field *match = nullptr;
             for (const auto &fd : fields) {
@@ -129,4 +132,48 @@ inline RDSExpanded expandRDSTemplate(const std::string &tmpl, const RDSFields &f
         }
     }
     return out;
+}
+
+// The station text as one RadioText line, for when the RDS text comes out empty. "|" becomes a
+// space, or joins a word split with a hyphen ("Merry|Christ-|mas" gives "Merry Christmas"), and
+// runs of spaces become one.
+//
+// Text can also be spaced by hand for the 8-character screens: "Happy   HolidaysFrom OurStreet"
+// shows as "Happy", "Holidays", "From Our", "Street". With no "|" and no song details in it, a
+// screen other than the last that ends in two spaces is taken as that, and every screen break is
+// then treated as a "|". It is a heuristic: "Joy To  The World" comes out "Joy To The Worl d".
+inline std::string stationTextAsLine(const std::string &tmpl, const RDSFields &f) {
+    std::string text = expandRDSTemplate(tmpl, f, -1).text;
+    if (text.find('\n') == std::string::npos &&
+        text == expandRDSTemplate(tmpl, RDSFields(), -1).text) {
+        bool spaced = false;
+        for (size_t x = 8; x < text.size(); x += 8) {
+            spaced |= text[x - 1] == ' ' && text[x - 2] == ' ';
+        }
+        for (size_t x = 8; spaced && x < text.size(); x += 9) {
+            text.insert(x, 1, '\n');
+        }
+    }
+
+    std::string line;
+    for (char c : text) {
+        if (c == '\n') {
+            while (!line.empty() && line.back() == ' ') {
+                line.pop_back();
+            }
+            size_t n = line.size();
+            if (n > 1 && line[n - 1] == '-' && line[n - 2] != ' ') {
+                line.pop_back();
+                continue;
+            }
+            c = ' ';
+        }
+        if (c != ' ' || (!line.empty() && line.back() != ' ')) {
+            line += c;
+        }
+    }
+    if (!line.empty() && line.back() == ' ') {
+        line.pop_back();
+    }
+    return line;
 }
