@@ -529,8 +529,17 @@ public:
         f.genre = utf8ToRDS(fieldsUtf8.genre);
         f.track = utf8ToRDS(fieldsUtf8.track);
         f.length = utf8ToRDS(fieldsUtf8.length);
-        RDSExpanded e = expandRDSTemplate(utf8ToRDS(textUtf8), f, station ? 8 : 0);
+        const std::string tmpl = utf8ToRDS(textUtf8);
+        RDSExpanded e = expandRDSTemplate(tmpl, f, station ? 8 : 0);
         std::string &output = e.text;
+        if (!station && e.titlePos >= 0 && output.size() > 64 &&
+                output.size() - f.title.size() < 64) {
+            // Too long for RadioText: shorten the title where it reads best, and fill the
+            // template again with that. If the rest of the line has no room for any of it, the
+            // line is sent as it is, and cut.
+            f.title = fitTitleToRoom(f.title, 64 - (output.size() - f.title.size()));
+            e = expandRDSTemplate(tmpl, f, 0);
+        }
 
         if (station) {
             LogDebug(VB_PLUGIN, "Setting RDS Station text to \"%s\"\n", output.c_str());

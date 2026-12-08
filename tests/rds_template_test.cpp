@@ -104,6 +104,29 @@ int main() {
     expect("line: hand-spaced while a song plays", line("Happy   HolidaysFrom OurStreet", song), "Happy Holidays From Our Street");
     expect("line: escapes", line("\\[Live\\]  a\\|b", none), "[Live] a|b");
 
+    // A long title is shortened before it goes into the line.
+    expect("title: trailing group dropped, the rest fits",
+           fitTitleToRoom("Day-O (The Banana Boat Song) (Beetlejuice/Soundtrack Version)", 46), "Day-O (The Banana Boat Song)");
+    expect("title: two trailing groups dropped",
+           fitTitleToRoom("Grim Grinning Ghosts (From \"The Haunted Mansion\") [Instrumental]", 40), "Grim Grinning Ghosts");
+    expect("title: only as many groups as needed", fitTitleToRoom("Song (Remix) [Edit] (Live)", 12), "Song (Remix)");
+    expect("title: nested group dropped whole", fitTitleToRoom("Silent Night (Live (Remix))", 20), "Silent Night");
+    expect("title: fits already, left alone", fitTitleToRoom("Silent Night (Live)", 19), "Silent Night (Live)");
+    expect("title: no group, cut at a word",
+           fitTitleToRoom("Halloween Party - Scary Background Sounds: Castle Thunder", 33), "Halloween Party - Scary");
+    expect("title: trailing dash trimmed after the cut", fitTitleToRoom("Rock & Roll - Live", 13), "Rock & Roll");
+    expect("title: an unclosed group is not a group", fitTitleToRoom("Unbalanced (paren title", 12), "Unbalanced");
+    expect("title: only a group, cut, not emptied", fitTitleToRoom("(Untitled)", 5), "(Unti");
+    expect("title: no space fits, cut at the limit", fitTitleToRoom("Supercalifragilisticexpialidocious", 10), "Supercalif");
+
+    // The template filled again with the shortened title keeps the RT+ positions right.
+    RDSFields longSong;
+    longSong.title = fitTitleToRoom("Day-O (The Banana Boat Song) (Beetlejuice/Soundtrack Version)", 46);
+    longSong.artist = "Harry Belafonte";
+    e = expandRDSTemplate("{Title}[ - {Artist}]", longSong, 0);
+    expect("title: the artist after it is kept", e.text, "Day-O (The Banana Boat Song) - Harry Belafonte");
+    expectInt("title: artist position after a shortened title", e.artistPos, 31);
+
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }

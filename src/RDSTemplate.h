@@ -177,3 +177,52 @@ inline std::string stationTextAsLine(const std::string &tmpl, const RDSFields &f
     }
     return line;
 }
+
+inline void trimTrailingSeparators(std::string &s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '-')) {
+        s.pop_back();
+    }
+}
+
+// Removes one balanced "(...)" or "[...]" group from the end of s, with the separators before it.
+// Leaves s alone, and returns false, when it does not end in a closed group or when nothing would
+// be left.
+inline bool dropTrailingGroup(std::string &s) {
+    size_t end = s.find_last_not_of(' ');
+    if (end == std::string::npos || (s[end] != ')' && s[end] != ']')) {
+        return false;
+    }
+    const char close = s[end], open = close == ')' ? '(' : '[';
+    int depth = 0;
+    for (size_t i = end + 1; i-- > 0;) {
+        if (s[i] == close) {
+            depth++;
+        } else if (s[i] == open && --depth == 0) {
+            std::string rest = s.substr(0, i);
+            trimTrailingSeparators(rest);
+            if (rest.empty()) {
+                return false;
+            }
+            s = rest;
+            return true;
+        }
+    }
+    return false;
+}
+
+// A title shortened to room characters, for a RadioText line that would be over 64. Whole trailing
+// "(...)" or "[...]" groups go first, last one first and only as many as needed: "Grim Grinning
+// Ghosts (Live) [Instrumental]" becomes "Grim Grinning Ghosts". If it is still too long it is cut
+// at the last space that fits, or at room when there is none.
+inline std::string fitTitleToRoom(const std::string &title, size_t room) {
+    std::string t = title;
+    while (t.size() > room && dropTrailingGroup(t)) {
+    }
+    if (t.size() <= room) {
+        return t;
+    }
+    size_t sp = t.rfind(' ', room);
+    std::string out = t.substr(0, sp != std::string::npos && sp > 0 ? sp : room);
+    trimTrailingSeparators(out);
+    return out.empty() ? t.substr(0, room) : out;
+}
